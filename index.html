@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Schul-Dashboard Rhauderfehn</title>
+<style>
+  :root{
+    --bg: #14181f;
+    --panel: #1c222c;
+    --panel-edge: #2a3140;
+    --ink: #eef1f6;
+    --ink-dim: #93a0b4;
+    --amber: #e8a33d;
+    --teal: #4fb8af;
+    --rule: #323a48;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{
+    width:100%;height:100%;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    overflow:hidden;
+  }
+  #app{
+    display:flex;
+    flex-direction:column;
+    width:100vw;height:100vh;
+  }
+
+  #pages{ position:relative; flex:1; min-height:0; margin-bottom:162px; }
+  .page{
+    position:absolute; inset:0;
+    display:flex;
+    flex-direction:column;
+    padding:10px;
+    opacity:1;
+    pointer-events:auto;
+  }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--panel-edge);
+    border-radius:10px;
+    padding:0;
+    display:flex;
+    flex-direction:column;
+    min-height:0;
+    flex:1;
+    position:relative;
+    overflow:hidden;
+  }
+
+  .status-msg{ color:var(--ink-dim); font-size:0.95rem; }
+
+  .sky-panel{
+    background: linear-gradient(180deg, #4f8bbd 0%, #6fa3c9 45%, #93bdd8 100%);
+    overflow:hidden;
+    position:relative;
+  }
+  .weather-bg{
+    position:absolute; inset:0;
+    pointer-events:none;
+    overflow:hidden;
+    z-index:0;
+    opacity:0.4;
+  }
+  #hourly-status, #hourly-chart{
+    position:relative; z-index:1;
+  }
+
+  /* Trennung am Ende des Durchlaufs */
+  .sep{
+    display:inline-flex; align-items:center; height:81px; padding:0 22px;
+    border-left:4px solid #ffd24d; border-right:4px solid #ffd24d;
+    background:rgba(255,210,77,.08);
+  }
+  .sep b{
+    font-size:1.05rem; font-weight:800; letter-spacing:.06em; color:#111; background:#ffd24d;
+    padding:6px 14px; border-radius:2em; white-space:nowrap;
+  }
+  @media(max-width:600px){ .sep{padding:0 12px;} .sep b{font-size:.85rem;} }
+
+  /* Gemeinsame Styles für beide Zug-Abfahrtsbänder (Stil des unteren Tickers) */
+  .train-ticker{
+    position:fixed; left:0; right:var(--clock-w); height:81px; z-index:35;
+    display:flex; align-items:center; overflow:hidden;
+    background:rgba(12,17,24,.97);
+    color:#f4f6fa; box-shadow:0 -4px 18px rgba(0,0,0,.28);
+  }
+  #ticker-top{
+    bottom:81px;
+    border-top:3px solid var(--teal);
+  }
+  #ticker-bottom{
+    bottom:0;
+    border-top:3px solid var(--amber);
+  }
+
+  .ticker-heading{
+    flex:0 0 auto; height:100%; display:flex; flex-direction:column;
+    justify-content:center; padding:0 24px; background:#202936;
+    border-right:1px solid #3b4656; line-height:1.15;
+  }
+  #ticker-top .ticker-heading strong{font-size:1.45rem;color:var(--teal);letter-spacing:.04em;}
+  #ticker-bottom .ticker-heading strong{font-size:1.45rem;color:var(--amber);letter-spacing:.04em;}
+  .ticker-heading small{font-size:1.02rem;color:#c0cad6;margin-top:5px;}
+
+  .ticker-viewport{flex:1; min-width:0; overflow:hidden; white-space:nowrap;}
+  .ticker-track{display:inline-flex; align-items:center; gap:0; min-width:max-content; will-change:transform; backface-visibility:hidden;}
+  .train-ticker .departure-item .countdown{display:inline-block; min-width:5.9em; font-variant-numeric:tabular-nums;}
+  .train-ticker .departure-item .time{font-variant-numeric:tabular-nums;}
+  .departure-item{display:inline-flex; align-items:center; gap:13px; padding:0 36px; height:81px; border-right:1px solid #3b4656; font-size:1.5rem;}
+  .departure-item .line{font-weight:800;color:#fff;background:#a72c2c;padding:6px 11px;border-radius:6px;}
+  .departure-item .time{font-size:1.77rem;font-weight:800;color:#fff;}
+  .departure-item .countdown{color:#f5c46e;font-weight:700;}
+  #ticker-top .departure-item .countdown{color:#7ee3da;}
+  .departure-item .platform{color:#b9c6d5;font-size:1.29rem;}
+  .departure-item .delay{color:#ffb36b;font-weight:700;}
+  .departure-item.cancelled .time,.departure-item.cancelled .countdown{text-decoration:line-through;color:#ff7777;}
+  .ticker-message{padding:0 33px;color:#c6d0dc;font-size:1.42rem;}
+
+  @media(max-width:600px){
+    .ticker-heading{padding:0 12px;}
+    #ticker-top .ticker-heading strong, #ticker-bottom .ticker-heading strong{font-size:1.05rem;}
+    .ticker-heading small{font-size:.78rem;}
+    .departure-item{padding:0 20px;font-size:1.2rem;}
+    .departure-item .time{font-size:1.4rem;}
+    .ticker-message{font-size:1.05rem;}
+  }
+
+  /* Digitaluhr rechts unten (Stil Deutsche Bahn: blau, weiße Schrift) */
+  :root{ --clock-w:210px; }
+  #clock{
+    box-sizing:border-box;
+    position:fixed; right:8px; bottom:8px; width:calc(var(--clock-w) - 16px); height:146px; z-index:36;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+    background:linear-gradient(180deg,#0f46b8 0%,#0a3490 100%);
+    border:6px solid #fff;
+    border-radius:8px;
+    box-shadow:0 0 0 3px #000;
+    color:#fff; text-align:center;
+    font-family:"DB Neue Sans","DB Sans","DB Neue Sans Bold",Frutiger,"Frutiger Next","Myriad Pro","Segoe UI","Helvetica Neue",Arial,sans-serif;
+  }
+  #clock-label{font-size:1.05rem; font-weight:600; letter-spacing:.04em; opacity:.95;}
+  #clock-time{font-size:3.5rem; font-weight:700; line-height:1; letter-spacing:.02em; font-variant-numeric:tabular-nums;}
+  @media(max-width:600px){
+    :root{ --clock-w:128px; }
+    #clock-label{font-size:.8rem;}
+    #clock-time{font-size:2rem;}
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="pages">
+    <!-- Seite 1: Stundenverlauf heute für Rhauderfehn -->
+    <div class="page active" id="page-0">
+      <div class="panel sky-panel" style="padding:20px 16px;">
+        <div class="weather-bg" id="weather-bg-hourly"></div>
+        <div id="hourly-status" class="status-msg">Lade Stundenverlauf für Rhauderfehn …</div>
+        <svg id="hourly-chart" viewBox="0 0 1200 500" style="width:100%;height:100%;display:none;"></svg>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Oberer Ticker: Oldenburg -> Hamburg Hbf (nächste 3 Reisemöglichkeiten) -->
+<div id="ticker-top" class="train-ticker" aria-label="Nächste 3 Reisemöglichkeiten von Oldenburg nach Hamburg Hbf">
+  <div class="ticker-heading"><strong>Oldenburg → Hamburg Hbf</strong><small>nächste 3 Verbindungen</small></div>
+  <div class="ticker-viewport" id="viewport-top"><div class="ticker-track" id="track-top"><span class="ticker-message">Lade Reisemöglichkeiten …</span></div></div>
+</div>
+
+<!-- Unterer Ticker: Leer -> Osnabrück -->
+<div id="ticker-bottom" class="train-ticker" aria-label="Nächste 3 Zugabfahrten von Leer nach Osnabrück">
+  <div class="ticker-heading"><strong>Leer → Osnabrück</strong><small>nächste 3 Verbindungen</small></div>
+  <div class="ticker-viewport" id="viewport-bottom"><div class="ticker-track" id="track-bottom"><span class="ticker-message">Lade aktuelle Abfahrten …</span></div></div>
+</div>
+
+<div id="clock" aria-label="Aktuelle Uhrzeit">
+  <div id="clock-label">Aktuelle Zeit</div>
+  <div id="clock-time">--:--</div>
+</div>
+
+<script>
+// gemeinsame Farbverläufe
+const darkText = '#25313d';
+function tempColor(t){
+  const stops = [
+    [-15, [20,40,110]],
+    [0,   [90,170,225]],
+    [10,  [130,205,160]],
+    [20,  [230,205,70]],
+    [30,  [230,90,40]],
+    [35,  [150,20,20]]
+  ];
+  if(t <= stops[0][0]) return `rgb(${stops[0][1].join(',')})`;
+  if(t >= stops[stops.length-1][0]) return `rgb(${stops[stops.length-1][1].join(',')})`;
+  for(let i=0;i<stops.length-1;i++){
+    const [t0,c0] = stops[i], [t1,c1] = stops[i+1];
+    if(t >= t0 && t <= t1){
+      const f = (t-t0)/(t1-t0);
+      const c = c0.map((v,k)=> Math.round(v + (c1[k]-v)*f));
+      return `rgb(${c.join(',')})`;
+    }
+  }
+  return darkText;
+}
+function rainColor(p){
+  const stops = [
+    [0,   [191,233,228]],
+    [20,  [140,213,235]],
+    [40,  [90,180,225]],
+    [50,  [55,145,210]],
+    [70,  [35,105,175]],
+    [100, [18,63,102]]
+  ];
+  if(p <= stops[0][0]) return `rgb(${stops[0][1].join(',')})`;
+  if(p >= stops[stops.length-1][0]) return `rgb(${stops[stops.length-1][1].join(',')})`;
+  for(let i=0;i<stops.length-1;i++){
+    const [p0,c0] = stops[i], [p1,c1] = stops[i+1];
+    if(p >= p0 && p <= p1){
+      const f = (p-p0)/(p1-p0);
+      const c = c0.map((v,k)=> Math.round(v + (c1[k]-v)*f));
+      return `rgb(${c.join(',')})`;
+    }
+  }
+  return 'var(--teal)';
+}
+function cloudIcon(){
+  return `<ellipse cx="-9" cy="1" rx="9" ry="7" fill="#ffffff" stroke="#c7dbe8" stroke-width="1"/>
+          <ellipse cx="4" cy="-3" rx="11" ry="9" fill="#ffffff" stroke="#c7dbe8" stroke-width="1"/>
+          <ellipse cx="14" cy="2" rx="8" ry="6" fill="#ffffff" stroke="#c7dbe8" stroke-width="1"/>
+          <rect x="-15" y="1" width="34" height="9" rx="4.5" fill="#ffffff" stroke="#c7dbe8" stroke-width="1"/>`;
+}
+function raindrop(dx,dy){
+  return `<path transform="translate(${dx},${dy})" d="M0,-6 C3,-2 3,3 0,6 C-3,3 -3,-2 0,-6 Z" fill="#2f8fd6"/>`;
+}
+function boltIcon(dx,dy){
+  return `<polygon transform="translate(${dx},${dy})" points="3,-9 -4,2 0,2 -3,9 5,-1 1,-1" fill="#f4b73f" stroke="#c98f1f" stroke-width="0.5"/>`;
+}
+function sunIcon(){
+  let rays = '';
+  for(let i=0;i<8;i++){
+    const a = (i/8)*2*Math.PI;
+    rays += `<line x1="${Math.cos(a)*13}" y1="${Math.sin(a)*13}" x2="${Math.cos(a)*20}" y2="${Math.sin(a)*20}" stroke="#f5b642" stroke-width="3" stroke-linecap="round"/>`;
+  }
+  return `${rays}<circle cx="0" cy="0" r="11" fill="#f7c94c" stroke="#d99a1f" stroke-width="1"/>`;
+}
+function cloudIconDark(){
+  return `<ellipse cx="-9" cy="1" rx="9" ry="7" fill="#8a97a5" stroke="#5f6c78" stroke-width="1"/>
+          <ellipse cx="4" cy="-3" rx="11" ry="9" fill="#8a97a5" stroke="#5f6c78" stroke-width="1"/>
+          <ellipse cx="14" cy="2" rx="8" ry="6" fill="#8a97a5" stroke="#5f6c78" stroke-width="1"/>
+          <rect x="-15" y="1" width="34" height="9" rx="4.5" fill="#8a97a5" stroke="#5f6c78" stroke-width="1"/>`;
+}
+
+// Icon für eine Stunde anhand Bright-Sky-Icon-Feld + Regenwahrscheinlichkeit
+function hourlyWeatherIcon(iconStr, rainPct, isThunder){
+  if(isThunder){
+    return `<g><g transform="translate(0,2)">${cloudIconDark()}</g>${boltIcon(0,20)}</g>`;
+  }
+  if(iconStr === 'snow'){
+    return `<g><g transform="translate(0,-2)">${cloudIcon()}</g><text x="0" y="22" font-size="16" fill="#ffffff" text-anchor="middle" stroke="#7fa8c9" stroke-width="0.5">❄</text></g>`;
+  }
+  if(iconStr === 'rain' || iconStr === 'sleet' || iconStr === 'hail' || rainPct > 50){
+    let drops = 1;
+    if(rainPct > 80) drops = 3;
+    else if(rainPct > 64) drops = 2;
+    let dropShapes = '';
+    if(drops === 1) dropShapes = raindrop(0,18);
+    else if(drops === 2) dropShapes = raindrop(-6,18) + raindrop(6,18);
+    else dropShapes = raindrop(-9,18) + raindrop(0,20) + raindrop(9,18);
+    return `<g><g transform="translate(0,-2)">${cloudIcon()}</g>${dropShapes}</g>`;
+  }
+  if(iconStr === 'clear-day' || iconStr === 'clear-night'){
+    return `<g>${sunIcon()}</g>`;
+  }
+  if(iconStr === 'partly-cloudy-day' || iconStr === 'partly-cloudy-night'){
+    return `<g><g transform="translate(-6,-4) scale(0.85)">${sunIcon()}</g><g transform="translate(10,6)">${cloudIcon()}</g></g>`;
+  }
+  return `<g transform="translate(0,4)">${cloudIcon()}</g>`;
+}
+
+function daySeed(){
+  const d = new Date();
+  return d.getFullYear()*1000 + Math.floor((d - new Date(d.getFullYear(),0,0)) / 86400000);
+}
+function seededRandom(seed){
+  const x = Math.sin(seed) * 10000;
+  return x - Math.floor(x);
+}
+
+function renderWeatherBackground(containerId, condition){
+  const el = document.getElementById(containerId);
+  if(!el) return;
+  const seed = daySeed();
+  const W = 1200, H = 500;
+  let bgFill = '';
+  let deco = '';
+
+  if(condition === 'clear-day' || condition === 'clear-night'){
+    bgFill = 'linear-gradient(180deg,#e0bd6f 0%,#8fb8d4 60%)';
+    const cx = 950, cy = 90;
+    let rays = '';
+    for(let i=0;i<12;i++){
+      const a = (i/12)*2*Math.PI;
+      const r1=55, r2=90;
+      rays += `<line x1="${cx+Math.cos(a)*r1}" y1="${cy+Math.sin(a)*r1}" x2="${cx+Math.cos(a)*r2}" y2="${cy+Math.sin(a)*r2}" stroke="#f5c451" stroke-width="6"/>`;
+    }
+    deco = `<circle cx="${cx}" cy="${cy}" r="55" fill="#f7d675"/>${rays}`;
+  } else if(condition === 'snow'){
+    bgFill = 'linear-gradient(180deg,#8fa6b8 0%,#c3d0da 70%)';
+    let flakes = '';
+    for(let i=0;i<40;i++){
+      const x = seededRandom(seed*3.1+i*7.7)*W;
+      const y = seededRandom(seed*5.3+i*3.3)*H;
+      const s = 6 + seededRandom(seed*2.1+i)*10;
+      flakes += `<text x="${x}" y="${y}" font-size="${s}" fill="#ffffff">❄</text>`;
+    }
+    deco = flakes;
+  } else if(condition === 'rain' || condition === 'sleet' || condition === 'hail'){
+    bgFill = 'linear-gradient(180deg,#57697a 0%,#93a5b3 80%)';
+    let drops = '';
+    for(let i=0;i<26;i++){
+      const x = seededRandom(seed*4.4+i*6.1)*W;
+      const y = seededRandom(seed*1.7+i*2.9)*H;
+      drops += `<line x1="${x}" y1="${y}" x2="${x-14}" y2="${y+34}" stroke="#eaf3fa" stroke-width="4"/>`;
+    }
+    deco = drops;
+  } else if(condition === 'thunderstorm'){
+    bgFill = 'linear-gradient(180deg,#2f3d4a 0%,#5f6f7d 80%)';
+    let bolts = '';
+    for(let i=0;i<3;i++){
+      const x = 150 + seededRandom(seed*6.6+i*9.2)*900;
+      bolts += boltIcon(x, 120 + i*10);
+    }
+    deco = bolts;
+  } else if(condition === 'fog'){
+    bgFill = 'linear-gradient(180deg,#9fa9ae 0%,#c5cbcf 80%)';
+    let bands = '';
+    for(let i=0;i<5;i++){
+      const y = 60 + i*80;
+      bands += `<rect x="0" y="${y}" width="${W}" height="18" fill="#ffffff" opacity="0.5"/>`;
+    }
+    deco = bands;
+  } else {
+    bgFill = 'linear-gradient(180deg,#5e85ab 0%,#a3bfd4 80%)';
+    let clouds = '';
+    for(let i=0;i<4;i++){
+      const x = seededRandom(seed*2.2+i*8.8)*W;
+      const y = 40 + seededRandom(seed*3.6+i*4.4)*180;
+      clouds += `<ellipse cx="${x}" cy="${y}" rx="60" ry="22" fill="#ffffff"/><ellipse cx="${x+35}" cy="${y-10}" rx="42" ry="18" fill="#ffffff"/>`;
+    }
+    deco = clouds;
+  }
+
+  el.parentElement.style.background = bgFill;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%;" preserveAspectRatio="none">${deco}</svg>`;
+}
+
+let currentCondition = null;
+function applyWeatherBackgrounds(){
+  if(!currentCondition) return;
+  renderWeatherBackground('weather-bg-hourly', currentCondition);
+}
+
+// Wetterdaten für Rhauderfehn (53.1683° N, 7.5608° O)
+async function loadHourlyWeather(){
+  const statusEl = document.getElementById('hourly-status');
+  const svg = document.getElementById('hourly-chart');
+  try{
+    const tz = 'Europe/Berlin';
+    const dateKey = date => {
+      const parts = new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+      const get = type => parts.find(p => p.type === type).value;
+      return `${get('year')}-${get('month')}-${get('day')}`;
+    };
+    const nowParts = new Intl.DateTimeFormat('en-GB',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+    const getNow = type => nowParts.find(p => p.type === type).value;
+    const today = `${getNow('year')}-${getNow('month')}-${getNow('day')}`;
+    const nowHour = Number(getNow('hour'));
+    const tomorrowDate = new Date(`${today}T12:00:00`);
+    tomorrowDate.setDate(tomorrowDate.getDate()+1);
+    const tomorrow = dateKey(tomorrowDate);
+    const afterDaytime = nowHour > 22;
+    const url = `https://api.brightsky.dev/weather?lat=53.1683&lon=7.5608&date=${today}T00:00:00&last_date=${tomorrow}T23:00:00&tz=${tz}`;
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+
+    let rows = data.weather.filter(w=>{
+      const d = new Date(w.timestamp);
+      const key = dateKey(d);
+      const hh = Number(new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}).format(d));
+      if(key === today) return !afterDaytime && hh >= nowHour && hh <= 22;
+      if(key === tomorrow) return hh >= 6 && hh <= 22;
+      return false;
+    }).sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp));
+    if(!rows.length) throw new Error('Keine Stundenwerte für den gewünschten Zeitraum verfügbar');
+    let lastP = 0;
+    rows = rows.map(w=>{
+      if(w.precipitation_probability === null || w.precipitation_probability === undefined){
+        return {...w, precipitation_probability: lastP};
+      }
+      lastP = w.precipitation_probability;
+      return w;
+    });
+
+    const hours = rows.map(w => new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:tz}).format(new Date(w.timestamp)));
+    const rowDates = rows.map(w => dateKey(new Date(w.timestamp)));
+    const temps = rows.map(w => w.temperature);
+    const rain  = rows.map(w => w.precipitation_probability);
+    const thunder = rows.map(w => w.condition === 'thunderstorm' || w.icon === 'thunderstorm');
+    const icons = rows.map(w => w.icon);
+
+    const W = 1200, H = 500;
+    const padL = 40, padR = 20, padT = 100, padB = 100;
+    const n = hours.length;
+    const stepX = (W - padL - padR) / (n - 1);
+    const chartH = H - padT - padB;
+
+    const minT = Math.min(...temps), maxT = Math.max(...temps);
+    const tRange = Math.max(maxT - minT, 5);
+    const yForTemp = t => padT + chartH * 0.42 - ((t - minT) / tRange) * (chartH * 0.32);
+    const barAreaTop = padT + chartH * 0.42 + 16;
+    const barMaxH = chartH * 0.5;
+    const y50 = barAreaTop + barMaxH * 0.5;
+
+    const nowRow = rows.find(w => dateKey(new Date(w.timestamp)) === today && Number(new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}).format(new Date(w.timestamp))) === nowHour);
+    currentCondition = nowRow ? nowRow.condition : null;
+    applyWeatherBackgrounds();
+
+    let bars = '';
+    let hourLabels = '';
+    let tempDots = '';
+    let tempSegments = '';
+    let weatherIcons = '';
+    let hourIcons = '';
+    let nowMarker = '';
+    let dayDivider = '';
+    let prevPoint = null;
+    const maxLabelChars = Math.max(...rain.map(r => String(r).length + 1));
+    const pFont = Math.max(10, Math.min(16, Math.floor((stepX * 0.9) / (maxLabelChars * 0.62))));
+    for(let i=0;i<n;i++){
+      const x = padL + i * stepX;
+      if(i > 0 && rowDates[i] !== rowDates[i-1]){
+        const dx = x - stepX/2;
+        dayDivider = `<line x1="${dx}" y1="78" x2="${dx}" y2="${H-4}" stroke="#ffffff" stroke-width="3" stroke-dasharray="7 7" opacity="0.95"/><rect x="${dx-66}" y="72" width="132" height="34" rx="17" fill="#173b55" stroke="#ffffff" stroke-width="1.5" opacity="0.97"/><text x="${dx}" y="95" font-size="19" font-weight="800" letter-spacing="1.5" fill="#ffffff" text-anchor="middle">MORGEN</text>`;
+      }
+      const bh = (rain[i]/100) * barMaxH;
+      const barColor = thunder[i] ? '#e24b4a' : rainColor(rain[i]);
+      bars += `<rect x="${x-stepX*0.3}" y="${barAreaTop + barMaxH - bh}" width="${stepX*0.6}" height="${bh}" rx="3" fill="${barColor}" opacity="0.9"/>`;
+      if(rain[i] > 0){
+        bars += `<text x="${x}" y="${barAreaTop + barMaxH - bh - 6}" font-size="${pFont}" fill="${darkText}" text-anchor="middle" font-weight="700">${rain[i]}%</text>`;
+      }
+      if(rain[i] > 50){
+        const iconY = barAreaTop + barMaxH - bh - pFont - 30;
+        let inner = cloudIcon();
+        if(rain[i] > 64){
+          inner += raindrop(-6, 14) + raindrop(6, 14);
+        } else {
+          inner += raindrop(0, 14);
+        }
+        if(thunder[i]){
+          inner += boltIcon(0, 26);
+        }
+        weatherIcons += `<g transform="translate(${x},${iconY})">${inner}</g>`;
+      }
+      hourIcons += `<g transform="translate(${x},${H-62}) scale(1.05)">${hourlyWeatherIcon(icons[i], rain[i], thunder[i])}</g>`;
+      const hh = parseInt(hours[i]);
+      hourLabels += `<text x="${x}" y="${H-12}" font-size="22" font-weight="700" fill="#000000" stroke="#ffffff" stroke-width="0.6" paint-order="stroke fill" text-anchor="middle">${(i === 0 || (rowDates[i] === tomorrow && hh === 6)) ? hh + 'h' : hh}</text>`;
+      if(rowDates[i] === today && hh === nowHour){
+        nowMarker = `<circle cx="${x}" cy="${H-16}" r="17" fill="none" stroke="#e24b4a" stroke-width="3"/>`;
+      }
+      const y = yForTemp(temps[i]);
+      const col = tempColor(temps[i]);
+      if(prevPoint){
+        tempSegments += `<line x1="${prevPoint.x}" y1="${prevPoint.y}" x2="${x}" y2="${y}" stroke="${col}" stroke-width="3.5"/>`;
+      }
+      prevPoint = {x,y};
+      if(i % 2 === 0){
+        tempDots += `<circle cx="${x}" cy="${y}" r="4" fill="${col}" stroke="${darkText}" stroke-width="0.8"/><text x="${x}" y="${y-18}" font-size="38" font-weight="800" fill="${col}" stroke="#000000" stroke-width="1.8" paint-order="stroke fill" text-anchor="middle">${Math.round(temps[i])}°</text>`;
+      }
+    }
+
+    svg.innerHTML = `
+      <line x1="${padL}" y1="${barAreaTop+barMaxH}" x2="${W-padR}" y2="${barAreaTop+barMaxH}" stroke="#7f97a8" stroke-width="1"/>
+      <line x1="${padL}" y1="${y50}" x2="${W-padR}" y2="${y50}" stroke="#5c7284" stroke-width="1.5" stroke-dasharray="6,5"/>
+      <text x="${W-padR}" y="${y50-6}" font-size="14" fill="#5c7284" text-anchor="end">50%</text>
+      ${bars}
+      ${tempSegments}
+      ${tempDots}
+      ${weatherIcons}
+      ${hourIcons}
+      ${hourLabels}
+      ${dayDivider}
+      ${nowMarker}
+      <text x="${padL}" y="${padT-20}" font-size="25" font-style="italic" font-family="Georgia, 'Times New Roman', serif" fill="#ffffff" stroke="#1c2733" stroke-width="0.6" paint-order="stroke fill" font-weight="600">Temperaturverlauf</text>
+      <text x="${padL}" y="${barAreaTop-10}" font-size="25" font-style="italic" font-family="Georgia, 'Times New Roman', serif" fill="#ffffff" stroke="#1c2733" stroke-width="0.6" paint-order="stroke fill" font-weight="600">Regenwahrscheinlichkeit</text>
+      <text x="${W/2}" y="42" font-size="50" font-family="'Brush Script MT', 'Segoe Script', cursive" fill="#ffffff" stroke="#1c2733" stroke-width="1.8" paint-order="stroke fill" text-anchor="middle">${afterDaytime ? 'Wetter morgen in Rhauderfehn' : (rowDates.includes(tomorrow) ? 'Wetter heute & morgen in Rhauderfehn' : 'Wetter heute in Rhauderfehn')}</text>
+    `;
+    statusEl.style.display = 'none';
+    svg.style.display = 'block';
+  }catch(err){
+    statusEl.textContent = 'Stundenverlauf konnte nicht geladen werden (' + err.message + ').';
+    svg.style.display = 'none';
+  }
+}
+
+loadHourlyWeather();
+setInterval(loadHourlyWeather, 10 * 60 * 1000);
+
+setInterval(()=>{
+  const n = new Date();
+  if(n.getHours() === 3 && n.getMinutes() === 0) location.reload();
+}, 60 * 1000);
+
+
+// Wiederverwendbarer DBF-Zugticker (unten 2x: Augustfehn -> Hamburg Hbf und Leer -> Osnabrück)
+const MAX_SHOWN = 3;
+const SEP_HTML = '<span class="sep"><b>NÄCHSTE ▶</b></span>';
+
+function dbfValue(value){
+  if(value === null || value === undefined) return '';
+  if(typeof value === 'string' || typeof value === 'number') return String(value).trim();
+  if(Array.isArray(value)) return value.map(dbfValue).filter(Boolean).join(' ');
+  if(typeof value === 'object'){
+    for(const key of ['name','locationName','stationName','label','text','value','displayName','product']){
+      if(value[key] !== undefined){ const s=dbfValue(value[key]); if(s) return s; }
+    }
+  }
+  return '';
+}
+
+function dbfNorm(value){
+  return dbfValue(value).normalize('NFD').replace(/[̀-ͯ]/g,'')
+    .toLowerCase().replace(/[.,()]/g,' ').replace(/\s+/g,' ').trim();
+}
+
+function dbfClock(value, delayMinutes=0){
+  if(value === null || value === undefined || value === '') return null;
+  if(typeof value === 'number' || /^\d{10,13}$/.test(String(value))){
+    const n=Number(value); const d=new Date(n < 1e12 ? n*1000 : n);
+    if(!Number.isNaN(d.getTime())) return new Date(d.getTime()+delayMinutes*60000);
+    return null;
+  }
+  const s=String(value).trim();
+  const m=s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if(m){
+    const d=new Date(); d.setHours(Number(m[1]),Number(m[2]),Number(m[3]||0),0);
+    if(d.getTime()<Date.now()-12*60*60*1000) d.setDate(d.getDate()+1);
+    return new Date(d.getTime()+delayMinutes*60000);
+  }
+  const d=new Date(s); return Number.isNaN(d.getTime()) ? null : new Date(d.getTime()+delayMinutes*60000);
+}
+
+function createTrainTicker(config){
+  const {
+    boardUrls,
+    viewportId,
+    trackId,
+    targetRegex,
+    viaRegex,
+    speed,
+    windowMinutes,
+    emptyMessage
+  } = config;
+
+  const viewport = document.getElementById(viewportId);
+  const track = document.getElementById(trackId);
+  let departures = [];
+  let lastFetch = 0;
+  let offset = 0, halfW = 0, hold = false, sig = '', lastTs = 0;
+
+  viewport.addEventListener('mouseenter', () => { hold = true; });
+  viewport.addEventListener('mouseleave', () => { hold = false; });
+
+  function tick(ts){
+    if(lastTs){
+      const dt = Math.min(0.1, (ts - lastTs) / 1000);
+      if(!hold && halfW > 0) offset = (offset + dt * speed) % halfW;
+    }
+    lastTs = ts;
+    track.style.transform = halfW > 0 ? `translate3d(${-offset}px,0,0)` : 'none';
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  function showMessage(text){
+    sig = 'msg'; halfW = 0; offset = 0;
+    track.innerHTML = `<span class="ticker-message">${text}</span>`;
+  }
+
+  function extract(data){
+    const rows = Array.isArray(data?.departures) ? data.departures : (Array.isArray(data) ? data : []);
+    const out = [];
+    for(const item of rows){
+      if(!item || typeof item !== 'object') continue;
+      const lineRaw = dbfValue(item.train ?? item.line ?? item.name);
+      const destination = dbfNorm(item.destination ?? item.direction);
+      const via = dbfNorm(item.via ?? item.route);
+
+      const matchesDest = targetRegex.test(destination);
+      const matchesVia = viaRegex ? viaRegex.test(via) : false;
+      if(!matchesDest && !matchesVia) continue;
+
+      // Linie formatieren (z.B. "RE 1", "IC 2431", "WFB RE15")
+      const line = lineRaw.replace(/\s+/g, ' ').trim() || 'Zug';
+
+      const rawDelay = item.delayDeparture ?? item.delay ?? item.departureDelay;
+      let delay = null;
+      if(rawDelay !== null && rawDelay !== undefined && rawDelay !== ''){
+        const n = Number(String(rawDelay).replace(/[^\d-]/g,''));
+        if(Number.isFinite(n)) delay = n;
+      }
+      const plannedRaw = item.scheduledDeparture ?? item.plannedDeparture ?? item.scheduledWhen;
+      const actualRaw = item.realDeparture ?? item.actualDeparture ?? item.forecastDeparture;
+      const planned = dbfClock(plannedRaw, 0);
+      const actual = actualRaw ? dbfClock(actualRaw, 0) : null;
+      const when = actual || (planned ? new Date(planned.getTime()+(delay||0)*60000) : null);
+      if(!when) continue;
+
+      const cancelled = item.isCancelled===true || item.isCancelled===1 || item.cancelled===true || item.canceled===true;
+      const platform = dbfValue(item.platform ?? item.forecastPlatform ?? item.scheduledPlatform ?? item.track);
+      out.push({when, line, delay, platform, cancelled});
+    }
+    const unique = new Map();
+    for(const d of out){
+      const key = d.line + '|' + Math.round(d.when.getTime()/60000);
+      if(!unique.has(key) || (d.cancelled && !unique.get(key).cancelled)) unique.set(key, d);
+    }
+    return [...unique.values()].sort((a,b)=>a.when-b.when);
+  }
+
+  function render(){
+    const now = Date.now(), until = now + windowMinutes * 60000;
+    const visible = departures.filter(d => d.when.getTime() >= now - 2*60000 && (!windowMinutes || d.when.getTime() <= now + windowMinutes * 60000)).slice(0, MAX_SHOWN);
+    if(!visible.length){
+      showMessage(emptyMessage);
+      return;
+    }
+    const cdText = d => {
+      const mins = Math.max(0, Math.round((d.when.getTime() - now)/60000));
+      return d.cancelled ? 'ENTFÄLLT' : (mins === 0 ? 'jetzt' : `in ${mins} Min.`);
+    };
+    const newSig = visible.map(d => [d.line, d.when.getTime(), d.delay, d.cancelled, d.platform].join('|')).join(';');
+    if(newSig === sig && halfW > 0){
+      track.querySelectorAll('.countdown[data-i]').forEach(el => {
+        const d = visible[+el.dataset.i];
+        if(d) el.textContent = cdText(d);
+      });
+      return;
+    }
+    const items = visible.map((d, i) => {
+      const time = d.when.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+      const delay = Number.isFinite(d.delay) && d.delay > 0 ? `<span class="delay">+${d.delay} Min.</span>` :
+        (Number.isFinite(d.delay) && d.delay < 0 ? `<span class="delay">${d.delay} Min.</span>` : '');
+      const platform = d.platform ? `<span class="platform">Gl. ${d.platform.replace(/[<>]/g,'')}</span>` : '';
+      const lineSafe = d.line.replace(/[<>&]/g, '');
+      return `<span class="departure-item ${d.cancelled?'cancelled':''}"><span class="line">${lineSafe}</span><span class="time">${time}</span><span class="countdown" data-i="${i}">${cdText(d)}</span>${delay}${platform}</span>`;
+    }).join('');
+    const unit = items + SEP_HTML;
+    track.style.transform = 'none';
+    track.innerHTML = unit;
+    const unitW = Math.max(1, track.getBoundingClientRect().width);
+    const copies = Math.max(1, Math.ceil(viewport.clientWidth / unitW));
+    const half = unit.repeat(copies);
+    track.innerHTML = half + half;
+    halfW = track.getBoundingClientRect().width / 2;
+    offset = halfW ? offset % halfW : 0;
+    sig = newSig;
+  }
+
+  async function load(force=false){
+    if(!force && Date.now() - lastFetch < 60000) return;
+    lastFetch = Date.now();
+    let loaded = false;
+    for(const url of boardUrls){
+      try{
+        const response = await fetch(url, {cache:'no-store'});
+        if(!response.ok) continue;
+        const data = await response.json();
+        if(!Array.isArray(data?.departures) && !Array.isArray(data)) continue;
+        departures = extract(data);
+        render();
+        loaded = true;
+        break;
+      }catch(e){}
+    }
+    if(!loaded){
+      if(departures.length) render();
+      else showMessage('DBF-Live-Daten momentan nicht abrufbar.');
+    }
+  }
+
+  load(true);
+  setInterval(() => load(), 60000);
+  setInterval(render, 15000);
+  window.addEventListener('resize', () => { sig = ''; render(); });
+}
+
+// Oberer Ticker: Oldenburg -> Hamburg Hbf über Transitous (nächste 3 Reisemöglichkeiten inkl. Umstieg/Direkt)
+(function initOldenburgHamburgTicker(){
+  const TRANSITOUS_API = 'https://api.transitous.org/api';
+  const VERSIONS = ['v5', 'v6'];
+  const viewport = document.getElementById('viewport-top');
+  const track = document.getElementById('track-top');
+  const SPEED = 65;
+
+  let departures = [];
+  let lastFetch = 0;
+  let apiVer = VERSIONS[0];
+  let stopCoords = null;
+  let offset = 0, halfW = 0, hold = false, sig = '', lastTs = 0;
+
+  viewport.addEventListener('mouseenter', () => { hold = true; });
+  viewport.addEventListener('mouseleave', () => { hold = false; });
+
+  function tick(ts){
+    if(lastTs){
+      const dt = Math.min(0.1, (ts - lastTs) / 1000);
+      if(!hold && halfW > 0) offset = (offset + dt * SPEED) % halfW;
+    }
+    lastTs = ts;
+    track.style.transform = halfW > 0 ? `translate3d(${-offset}px,0,0)` : 'none';
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  function showMessage(text){
+    sig = 'msg'; halfW = 0; offset = 0;
+    track.innerHTML = `<span class="ticker-message">${text}</span>`;
+  }
+
+  async function apiGet(path, params){
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 15000);
+    try{
+      const res = await fetch(`${TRANSITOUS_API}/${path}?${new URLSearchParams(params)}`, {cache:'no-store', signal: ctl.signal});
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    }finally{
+      clearTimeout(timer);
+    }
+  }
+
+  async function planCall(params){
+    let lastErr;
+    for(const v of [apiVer, ...VERSIONS.filter(x => x !== apiVer)]){
+      try{
+        const r = await apiGet(`${v}/plan`, params);
+        apiVer = v;
+        return r;
+      }catch(e){
+        lastErr = e;
+        if(!/HTTP 404/.test(e.message)) throw e;
+      }
+    }
+    throw lastErr;
+  }
+
+  async function resolvePlace(query, latMin, latMax, lonMin, lonMax){
+    const list = await apiGet('v1/geocode', {text: query, type: 'STOP', language: 'de'});
+    const arr = Array.isArray(list) ? list : [];
+    const filtered = arr.filter(m =>
+      m && m.lat !== undefined && m.lon !== undefined &&
+      m.lat >= latMin && m.lat <= latMax && m.lon >= lonMin && m.lon <= lonMax
+    );
+    const pick = filtered[0] || arr[0];
+    if(!pick) throw new Error('Haltestelle nicht gefunden: ' + query);
+    return `${Number(pick.lat).toFixed(5)},${Number(pick.lon).toFixed(5)}`;
+  }
+
+  async function resolveCoords(){
+    if(stopCoords) return stopCoords;
+    try{
+      const cached = JSON.parse(localStorage.getItem('oldHbfCoords') || 'null');
+      if(cached && cached.from && cached.to){
+        stopCoords = cached;
+        return stopCoords;
+      }
+    }catch(e){}
+    const from = await resolvePlace('Oldenburg Oldb Hbf', 53.05, 53.25, 8.10, 8.35);
+    const to = await resolvePlace('Hamburg Hbf', 53.45, 53.65, 9.90, 10.15);
+    stopCoords = {from, to};
+    try{ localStorage.setItem('oldHbfCoords', JSON.stringify(stopCoords)); }catch(e){}
+    return stopCoords;
+  }
+
+  function parseItineraries(data){
+    const itins = Array.isArray(data?.itineraries) ? data.itineraries : [];
+    const out = [];
+    for(const it of itins){
+      const legs = Array.isArray(it?.legs) ? it.legs : [];
+      const transitLegs = legs.filter(l => l && l.mode && !['WALK', 'FOOT'].includes(String(l.mode).toUpperCase()));
+      const firstLeg = transitLegs[0] || legs.find(l => l && l.startTime) || legs[0];
+      if(!firstLeg || !firstLeg.startTime) continue;
+
+      const plannedStart = firstLeg.scheduledStartTime ? new Date(firstLeg.scheduledStartTime) : null;
+      const actualStart = new Date(firstLeg.startTime);
+      const when = (!Number.isNaN(actualStart.getTime())) ? actualStart : plannedStart;
+      if(!when || Number.isNaN(when.getTime())) continue;
+
+      const delayMin = (plannedStart && !Number.isNaN(plannedStart.getTime()) && !Number.isNaN(actualStart.getTime()))
+        ? Math.round((actualStart - plannedStart) / 60000) : null;
+
+      const mode = String(firstLeg.mode || '').toUpperCase();
+      const routeShort = String(firstLeg.routeShortName || '').trim();
+      const headsign = String(firstLeg.headsign || '').toLowerCase();
+      const isReplacement = /sev|ersatz|schienenersatz/i.test(routeShort + ' ' + headsign) ||
+        (transitLegs.some(l => l?.tripCancelled || l?.cancelled) && mode.includes('BUS'));
+
+      let line = routeShort || (mode.includes('BUS') ? 'BUS' : 'ZUG');
+      if(isReplacement && !/^sev /i.test(line)){
+        line = 'SEV ' + line;
+      }
+      if(transitLegs.length > 1){
+        const nextLine = String(transitLegs[1].routeShortName || '').trim();
+        if(nextLine && nextLine !== line) line += ' → ' + nextLine;
+      }
+      line = line.replace(/\s+/g, ' ').trim();
+
+      const trackVal = String(firstLeg.from?.track || firstLeg.from?.scheduledTrack || '').trim();
+      const cancelled = Boolean(firstLeg.cancelled || firstLeg.tripCancelled);
+      out.push({when, line, delay: delayMin, platform: trackVal, cancelled});
+    }
+    const unique = new Map();
+    for(const d of out){
+      const key = d.line + '|' + Math.round(d.when.getTime() / 60000);
+      if(!unique.has(key) || (d.cancelled && !unique.get(key).cancelled)) unique.set(key, d);
+    }
+    return [...unique.values()].sort((a,b) => a.when - b.when);
+  }
+
+  function render(){
+    const now = Date.now();
+    const visible = departures.filter(d => d.when.getTime() >= now - 2*60000).slice(0, MAX_SHOWN);
+    if(!visible.length){
+      showMessage('Keine Reisemöglichkeiten von Oldenburg nach Hamburg Hbf gefunden.');
+      return;
+    }
+    const cdText = d => {
+      const mins = Math.max(0, Math.round((d.when.getTime() - now)/60000));
+      return d.cancelled ? 'ENTFÄLLT' : (mins === 0 ? 'jetzt' : `in ${mins} Min.`);
+    };
+    const newSig = visible.map(d => [d.line, d.when.getTime(), d.delay, d.cancelled].join('|')).join(';');
+    if(newSig === sig && halfW > 0){
+      track.querySelectorAll('.countdown[data-i]').forEach(el => {
+        const d = visible[+el.dataset.i];
+        if(d) el.textContent = cdText(d);
+      });
+      return;
+    }
+    const items = visible.map((d, i) => {
+      const time = d.when.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+      const delay = (Number.isFinite(d.delay) && d.delay > 0) ? `<span class="delay">+${d.delay} Min.</span>` :
+        ((Number.isFinite(d.delay) && d.delay < 0) ? `<span class="delay">${d.delay} Min.</span>` : '');
+      const platform = d.platform ? `<span class="platform">Gl. ${d.platform.replace(/[<>]/g,'')}</span>` : '';
+      const lineSafe = d.line.replace(/[<>&]/g, '');
+      return `<span class="departure-item ${d.cancelled?'cancelled':''}"><span class="line">${lineSafe}</span><span class="time">${time}</span><span class="countdown" data-i="${i}">${cdText(d)}</span>${delay}${platform}</span>`;
+    }).join('');
+    const unit = items + SEP_HTML;
+    track.style.transform = 'none';
+    track.innerHTML = unit;
+    const unitW = Math.max(1, track.getBoundingClientRect().width);
+    const copies = Math.max(1, Math.ceil(viewport.clientWidth / unitW));
+    const half = unit.repeat(copies);
+    track.innerHTML = half + half;
+    halfW = track.getBoundingClientRect().width / 2;
+    offset = halfW ? offset % halfW : 0;
+    sig = newSig;
+  }
+
+  async function load(force=false){
+    if(!force && Date.now() - lastFetch < 60000) return;
+    lastFetch = Date.now();
+    try{
+      const coords = await resolveCoords();
+      const nowIso = new Date(Date.now() - 2*60000).toISOString();
+      const data = await planCall({
+        fromPlace: coords.from,
+        toPlace: coords.to,
+        time: nowIso,
+        numItineraries: '6',
+        transitModes: 'TRANSIT,BUS,RAIL',
+        language: 'de'
+      });
+      departures = parseItineraries(data);
+      render();
+    }catch(err){
+      if(departures.length) render();
+      else showMessage('Reisemöglichkeiten Oldenburg → Hamburg Hbf momentan nicht abrufbar.');
+    }
+  }
+
+  load(true);
+  setInterval(() => load(), 60000);
+  setInterval(render, 15000);
+  window.addEventListener('resize', () => { sig = ''; render(); });
+})();
+
+// Unterer Ticker: Leer -> Osnabrück (RE 15 / IC Richtung Münster / Osnabrück / Koblenz / Köln)
+createTrainTicker({
+  boardUrls: [
+    'https://dbf.finalrewind.org/Leer(Ostfriesl).json?version=3&no_related=1&limit=100',
+    'https://dbf.finalrewind.org/Leer.json?version=3&no_related=1&limit=100'
+  ],
+  viewportId: 'viewport-bottom',
+  trackId: 'track-bottom',
+  targetRegex: /osnabrueck|osnabruck|muenster|munster/,
+  viaRegex: /osnabrueck|osnabruck/,
+  speed: 127.5,
+  windowMinutes: null,
+  emptyMessage: 'Keine Verbindung von Leer Richtung Osnabrück in den nächsten 120 Minuten gemeldet.'
+});
+
+// Digitaluhr rechts unten
+(function clockInit(){
+  const el = document.getElementById('clock-time');
+  function tick(){
+    el.textContent = new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
+  }
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>
+
+</body>
+</html>
